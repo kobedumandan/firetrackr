@@ -705,6 +705,12 @@ export async function sendReporterSms(token, phoneNumber) {
   return res.json()
 }
 
+export async function createReporterSession() {
+  const res = await apiFetch('/api/report-sessions', { method: 'POST' })
+  if (!res.ok) throw new Error('Could not create a location link. Please try again.')
+  return res.json()
+}
+
 // ── Custom GNN Constraints ──────────────────────────────────────────────────
 export async function fetchConstraints() {
   return cachedConstraints('/api/constraints')

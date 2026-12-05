@@ -7,6 +7,7 @@ assigned. Objects that are only ever mutated in place (`manager`, the reporter
 session dicts) are safe to import by name.
 """
 import asyncio
+from datetime import datetime
 from collections import deque
 from copy import deepcopy
 import logging
@@ -110,6 +111,7 @@ report_sessions: dict[str, dict | None] = {}
 
 # token → reporter phone number (set when an SMS link is generated/sent)
 report_session_phones: dict[str, str] = {}
+report_session_expiries: dict[str, datetime] = {}
 
 
 # The event loop of the worker that owns `manager`, captured in lifespan. Sync

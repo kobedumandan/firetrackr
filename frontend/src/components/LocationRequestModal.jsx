@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from "react";
 import AppModal from "./AppModal";
-import { sendReporterSms } from "../api";
+import { createReporterSession, sendReporterSms } from "../api";
 import { IntakeSection, IntakeDisclosure } from "./IncidentIntakeSection";
 import { ICON_COPY, ICON_CHECK, ICON_SEND, ICON_LINK, ICON_PIN } from "./incidentFormOptions";
 import { Icon, Field } from "./incidentForm";
@@ -10,10 +10,6 @@ import "../styles/LocationRequestModal.css";
 // The reporter page is served by the API, including when it is hosted separately.
 const PUBLIC_BASE_URL =
   (import.meta.env.VITE_PUBLIC_BASE_URL?.trim() || import.meta.env.VITE_API_BASE_URL?.trim() || window.location.origin).replace(/\/+$/, "");
-
-function generateToken() {
-  return `RPT-${Date.now().toString(36).toUpperCase().slice(-6)}`;
-}
 
 async function copyText(text) {
   try {
@@ -74,7 +70,7 @@ export default function LocationRequestModal({
   onLogIncident,
   receivedData,
 }) {
-  const [token] = useState(generateToken);
+  const [token, setToken] = useState(null);
   const [phone, setPhone] = useState("");
   const [sending, setSending] = useState(false);
   const [sendStatus, setSendStatus] = useState(null);
@@ -82,15 +78,22 @@ export default function LocationRequestModal({
   const [serverLink, setServerLink] = useState(null);
   const submitting = useRef(false);
   const completedAction = useRef(null);
+  useEffect(() => {
+    let cancelled = false;
+    createReporterSession().then(session => {
+      if (!cancelled) { setToken(session.token); setServerLink(session.link); }
+    }).catch(error => { if (!cancelled) setCopyError(error.message); });
+    return () => { cancelled = true; };
+  }, []);
 
   const received = !!receivedData;
   const reporterPhone = receivedData?.phone || phone.trim();
-  const reportUrl = serverLink || `${PUBLIC_BASE_URL}/report/${token}`;
+  const reportUrl = serverLink || (token ? `${PUBLIC_BASE_URL}/report/${token}` : "Preparing location link…");
   const smsText = `BFP FireTrackr: Please share your location to help emergency responders reach you. Tap: ${reportUrl}`;
 
   async function handleSendSms(e) {
     e.preventDefault();
-    if (!phone.trim() || submitting.current) return;
+    if (!token || !phone.trim() || submitting.current) return;
     submitting.current = true;
     setSending(true);
     setSendStatus(null);
@@ -111,7 +114,7 @@ export default function LocationRequestModal({
   }
 
   useEffect(() => {
-    onTokenGenerated?.(token);
+    if (token) onTokenGenerated?.(token);
   }, [token]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
@@ -176,7 +179,7 @@ export default function LocationRequestModal({
                       disabled={sending}
                       data-autofocus
                     />
-                    <button type="submit" className="apm-btn-submit lrm-send-btn" disabled={sending || !phone.trim()}>
+                    <button type="submit" className="apm-btn-submit lrm-send-btn" disabled={sending || !token || !phone.trim()}>
                       {sending ? <><span className="apm-spinner" /> Sending…</> : <><Icon d={ICON_SEND} /> Send link</>}
                     </button>
                   </div>
@@ -195,14 +198,14 @@ export default function LocationRequestModal({
                 <div className="lrm-link">
                   <Icon d={ICON_LINK} />
                   <input type="text" readOnly value={reportUrl} aria-label="Reporter link" onFocus={e => e.target.select()} />
-                  <CopyButton text={reportUrl} label="Copy link" onError={setCopyError} />
+                  {token && <CopyButton text={reportUrl} label="Copy link" onError={setCopyError} />}
                 </div>
               </Field>
               <div className="lrm-message-preview">
                 <IntakeDisclosure title="Message preview" summary="Copy a ready-to-send message">
                   <div className="lrm-message">
                     <p>{smsText}</p>
-                    <CopyButton text={smsText} label="Copy message" onError={setCopyError} />
+                    {token && <CopyButton text={smsText} label="Copy message" onError={setCopyError} />}
                   </div>
                 </IntakeDisclosure>
               </div>
