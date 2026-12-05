@@ -85,10 +85,10 @@ function StatTile({ label, value, sub, tone }) {
 
 /* Report closure comes from the recorded status event, independently of a
    report added later by an administrator. */
-function Progress({ incident, reportedAt, dispatchedAt, closedAt }) {
+function Progress({ incident, reportedAt, dispatchedAt, controlledAt, closedAt }) {
   const current = STEP_INDEX[incidentStage(incident)] ?? 0;
   const timelineRef = useRef(null);
-  const times = [reportedAt, dispatchedAt, null, incident.operation_completed_at, closedAt];
+  const times = [reportedAt, dispatchedAt, controlledAt, incident.operation_completed_at, closedAt];
   useEffect(() => {
     const timeline = timelineRef.current;
     const step = timeline?.children[current];
@@ -473,6 +473,7 @@ export default function IncidentDetailsPage({
           incident={incident}
           reportedAt={incident.reported_at}
           dispatchedAt={firstDispatchAt}
+          controlledAt={workflow.data?.operational_timing?.controlled_at ?? report?.operational_timing?.controlled_at}
           closedAt={closedAt}
         />
       </div>

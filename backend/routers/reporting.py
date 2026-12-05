@@ -3,7 +3,8 @@ the position that page posts back to dispatch."""
 import html as _html
 import json
 import os
-from datetime import datetime, timezone
+import secrets
+from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import FileResponse, HTMLResponse
@@ -13,15 +14,37 @@ from models import Users
 from schemas import ReporterLocationBody, ReporterSmsBody
 from security import require_admin
 from services.sms import _normalize_ph_number, _send_philsms
-from state import manager, report_session_phones, report_sessions
+from state import manager, report_session_expiries, report_session_phones, report_sessions
 
 
 router = APIRouter(tags=["reporting"])
+REPORT_SESSION_TTL = timedelta(minutes=30)
+
+
+@router.post("/api/report-sessions", status_code=201)
+def create_report_session(_auth: Users = Depends(require_admin)):
+    token = secrets.token_urlsafe(32)
+    report_sessions[token] = None
+    report_session_expiries[token] = datetime.now(timezone.utc) + REPORT_SESSION_TTL
+    return {"token": token, "link": f"{PUBLIC_BASE_URL}/report/{token}",
+            "expires_at": report_session_expiries[token].isoformat()}
+
+
+def _require_report_session(token: str) -> None:
+    expires_at = report_session_expiries.get(token)
+    if token not in report_sessions or expires_at is None:
+        raise HTTPException(404, "Location link not found. Request a new link from dispatch.")
+    if expires_at <= datetime.now(timezone.utc):
+        report_sessions.pop(token, None)
+        report_session_phones.pop(token, None)
+        report_session_expiries.pop(token, None)
+        raise HTTPException(410, "Location link expired. Request a new link from dispatch.")
 
 
 @router.post("/api/report-sessions/{token}/location", status_code=204)
 async def submit_reporter_location(token: str, body: ReporterLocationBody):
     """Called by the reporter page — no auth required."""
+    _require_report_session(token)
     phone = report_session_phones.get(token)
     report_sessions[token] = {
         "lat": body.lat,
@@ -47,7 +70,11 @@ def list_report_sessions(_auth: Users = Depends(require_admin)):
     """All reporter sessions with a received location — used to rehydrate map
     pins after a dashboard reload (WS only pushes new events)."""
     out = []
-    for token, loc in report_sessions.items():
+    for token, loc in list(report_sessions.items()):
+        try:
+            _require_report_session(token)
+        except HTTPException:
+            continue
         if not loc:
             continue
         out.append({
@@ -63,8 +90,7 @@ def list_report_sessions(_auth: Users = Depends(require_admin)):
 @router.get("/api/report-sessions/{token}")
 def get_report_session(token: str, _auth: Users = Depends(require_admin)):
     """Dispatch can poll this as a fallback if WS is unavailable."""
-    if token not in report_sessions:
-        raise HTTPException(status_code=404, detail="Session not found.")
+    _require_report_session(token)
     loc = report_sessions[token]
     return {
         "coords":      [loc["lat"], loc["lng"]] if loc else None,
@@ -100,6 +126,7 @@ async def send_reporter_sms(
     # and remember the phone so it can prefill the incident form later.
     report_sessions.setdefault(token, None)
     report_session_phones[token] = recipient
+    report_session_expiries[token] = datetime.now(timezone.utc) + REPORT_SESSION_TTL
 
     if not SEND_SMS:
         return {"status": "not_sent", "sms_sent": False, "link": link,
@@ -121,6 +148,7 @@ def reporter_page(token: str):
     POSTs to /api/report-sessions/{token}/location (same origin), which
     broadcasts the position to the dispatch dashboard over WebSocket.
     """
+    _require_report_session(token)
     return (
         _REPORTER_PAGE
         .replace("__TOKEN_JS__", json.dumps(token).replace("<", "\\u003c"))

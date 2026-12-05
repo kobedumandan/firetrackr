@@ -29,7 +29,7 @@ from services.report_photos import cleanup_report_photos
 from services.reporting_periods import custom_reporting_window
 from services.resource_availability import ACTIVE
 from shift_utils import SHIFT_TZ
-from state import manager, report_session_phones, report_sessions
+from state import manager, report_session_expiries, report_session_phones, report_sessions
 
 
 router = APIRouter(tags=["incidents"])
@@ -222,6 +222,7 @@ async def create_incident(
     if body.reporter_token:
         report_sessions.pop(body.reporter_token, None)
         report_session_phones.pop(body.reporter_token, None)
+        report_session_expiries.pop(body.reporter_token, None)
         await manager.broadcast({
             "type": "reporter_cleared",
             "data": {"token": body.reporter_token},
