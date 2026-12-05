@@ -83,7 +83,9 @@ def workflow_detail(fire_id: int, db: Session = Depends(get_db), user=Depends(re
         blockers.append('No responding assignments are recorded.')
     dispatches = list(inc.dispatches)
     confirmed = release_confirmations(db, dispatches)
+    from services.report_timing import timeline
     return {'workflow_version': WORKFLOW_VERSION, 'incident': _incident_dict(inc),
+            'operational_timing': timeline(db, inc),
             'dispatches': [{**dispatch_payload(d), 'release': release_state(inc, d, dispatches, confirmed)} for d in dispatches],
             'field_reports': [_report_dict(report) for report in reports if report.report_kind != 'consolidated'],
             'report': _report_dict(final) if final else None, 'completion_blockers': blockers}
